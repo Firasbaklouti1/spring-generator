@@ -57,9 +57,9 @@ public class SqlParserController {
      * @return List of Table objects containing parsed metadata
      * @throws SQLException If the SQL syntax is invalid or cannot be parsed
      */
-    @GetMapping("/{sql}")
+    @PostMapping
     public List<Table> parseSql(
-            @PathVariable String sql,
+            @RequestBody String sql,
             @RequestParam(required = false, defaultValue = "mysql") String dialect
     ) throws SQLException {
         log.debug("Parsing SQL with dialect: {}", dialect);

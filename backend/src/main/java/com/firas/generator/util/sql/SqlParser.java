@@ -29,8 +29,12 @@ public class SqlParser {
     }
 
     public List<Table> parseSql(String sql, String dialect) throws SQLException {
-        SqlConnection conn = sqlConnectionFactory.get(dialect);
-        return loadMetadata(conn.getConnection(sql));
+        SqlConnection sqlConn = sqlConnectionFactory.get(dialect);
+        try (Connection connection = sqlConn.getConnection(sql)) {
+            return loadMetadata(connection);
+        } finally {
+            sqlConn.cleanup();
+        }
     }
 
 

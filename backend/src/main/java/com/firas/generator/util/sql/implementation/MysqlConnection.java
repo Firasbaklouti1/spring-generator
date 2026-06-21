@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.UUID;
 
 @Component
 public class MysqlConnection implements SqlConnection {
@@ -23,31 +24,25 @@ public class MysqlConnection implements SqlConnection {
     @Value("${mysql.password}")
     private String pass;
 
-    @Value("${mysql.database}")
-    private String dbName;
+    private final ThreadLocal<String> currentTempDb = new ThreadLocal<>();
+
+    private String buildAdminUrl() {
+        return "jdbc:mysql://" + host + ":" + port + "/?useSSL=true&allowPublicKeyRetrieval=true&serverTimezone=UTC";
+    }
 
     @Override
     public Connection getConnection(String sql) throws SQLException {
-        // Debug logging
-        System.out.println("MySQL Connection Config:");
-        System.out.println("  Host: " + this.host);
-        System.out.println("  Port: " + this.port);
-        System.out.println("  User: " + this.user);
-        System.out.println("  Database: " + this.dbName);
+        // 1. Create a unique temp database (avoids orphaned tablespace issues)
+        String tempDb = "sqlparser_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        currentTempDb.set(tempDb);
 
-        // 1. Drop/Create DB using root connection
-        String adminUrl =
-                "jdbc:mysql://" + host + ":" + port + "/?useSSL=true&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-
-        try (Connection rootConn = DriverManager.getConnection(adminUrl, user, pass)) {
-            rootConn.prepareStatement("DROP DATABASE IF EXISTS " + dbName).execute();
-            rootConn.prepareStatement("CREATE DATABASE " + dbName).execute();
+        try (Connection rootConn = DriverManager.getConnection(buildAdminUrl(), user, pass)) {
+            rootConn.prepareStatement("CREATE DATABASE " + tempDb).execute();
         }
 
-        // 2. Open connection to new DB
-        String url =
-                "jdbc:mysql://" + host + ":" + port + "/" + dbName + "?useSSL=true&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-
+        // 2. Connect to the temp database
+        String url = "jdbc:mysql://" + host + ":" + port + "/" + tempDb
+                + "?useSSL=true&allowPublicKeyRetrieval=true&serverTimezone=UTC";
         Connection conn = DriverManager.getConnection(url, user, pass);
 
         // 3. Execute SQL dump
@@ -65,5 +60,19 @@ public class MysqlConnection implements SqlConnection {
 
         // 4. Return the OPEN connection
         return conn;
+    }
+
+    @Override
+    public void cleanup() {
+        String tempDb = currentTempDb.get();
+        if (tempDb != null) {
+            try (Connection rootConn = DriverManager.getConnection(buildAdminUrl(), user, pass)) {
+                rootConn.prepareStatement("DROP DATABASE IF EXISTS " + tempDb).execute();
+            } catch (Exception e) {
+                System.err.println("Warning: failed to drop temp database " + tempDb + ": " + e.getMessage());
+            } finally {
+                currentTempDb.remove();
+            }
+        }
     }
 }

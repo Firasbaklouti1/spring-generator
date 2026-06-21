@@ -4,5 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 
 public interface SqlConnection {
-    public Connection getConnection(String sql) throws SQLException;
+    Connection getConnection(String sql) throws SQLException;
+
+    default void cleanup() {}
 }
